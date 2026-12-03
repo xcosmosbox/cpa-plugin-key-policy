@@ -245,7 +245,7 @@ curl -X POST "$CPA/v0/management/plugins/cpa-key-policy/aliases" \
 
 ### `/v1/models` on CPA main port
 
-Per-key `allow_models_endpoint`: **binary** — deny (401) or full global list. CPA cannot filter that list per plugin key on the main port.
+Enable `allow_models_endpoint` to list the model aliases granted to that key. DSH and Codex can use the same endpoint. When the setting is off, requests for the list return HTTP 401.
 
 
 ---

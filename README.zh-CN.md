@@ -232,7 +232,7 @@ curl -X POST "$CPA/v0/management/plugins/cpa-key-policy/aliases" \
 
 ### 主端口的 `/v1/models`
 
-每 key 的 `allow_models_endpoint` 是**开关**：拒绝（401）或看**全局完整列表**。主端口无法按插件 key 过滤列表。
+开启 `allow_models_endpoint` 后，DSH 和 Codex 可以通过同一接口获取此 Key 授权的模型别名。关闭后，获取模型列表返回 HTTP 401。
 
 
 ---
