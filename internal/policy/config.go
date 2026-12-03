@@ -43,13 +43,7 @@ type KeyConfig struct {
 	// Models during migration: if Aliases is empty and Models is non-empty,
 	// normalizeConfig auto-migrates Models → global Aliases + KeyAliasRef.
 	Aliases []KeyAliasRef `yaml:"aliases,omitempty" json:"aliases,omitempty"`
-	// AllowModelsEndpoint lets this key reach GET /v1/models. CPA has no way
-	// for a plugin to filter the model list per downstream key (OpenAIModels
-	// returns the global registry and never goes through an executor or
-	// response interceptor, and the access hook can only 401/allow — not
-	// rewrite the body). So the only per-key control we can enforce at the
-	// plugin layer is the binary choice: 401 (hide the list entirely) or
-	// allow (client sees the full global list). Default false = 401.
+	// AllowModelsEndpoint grants catalog access for this key’s authorized aliases.
 	AllowModelsEndpoint bool    `yaml:"allow_models_endpoint,omitempty" json:"allow_models_endpoint,omitempty"`
 	DailyLimitUSD       float64 `yaml:"daily_limit_usd,omitempty" json:"daily_limit_usd,omitempty"`
 	// WeeklyLimitUSD caps the dollar usage over a rolling 7-day window. 0 = unlimited.

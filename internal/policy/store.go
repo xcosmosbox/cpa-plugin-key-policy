@@ -300,20 +300,32 @@ func (s *Store) Authenticate(method, path string, headers http.Header, query map
 	if key == nil {
 		return AuthDecision{Known: false, Reason: "unknown_key"}
 	}
+	// Model details are served by the same filtered catalog on the OpenAI
+	// route. The Gemini detail handler reads the global registry directly.
+	_, openAIDetail, isOpenAIDetail := strings.Cut(path, "/v1/models/")
+	_, geminiDetail, isGeminiDetail := strings.Cut(path, "/v1beta/models/")
+	directory := method == http.MethodGet && (IsModelsEndpoint(path) ||
+		isOpenAIDetail && openAIDetail != "" || isGeminiDetail && geminiDetail != "")
 	decision := AuthDecision{
 		Known:     true,
 		KeyID:     key.ID,
 		Principal: key.ID,
-		ModelList: IsModelsEndpoint(path),
+		ModelList: directory,
 	}
 	if !key.Enabled {
 		decision.Reason = "key_disabled"
 		return decision
 	}
 	if decision.ModelList {
-		// Per-key override: a key with AllowModelsEndpoint=true may reach the
-		// global /v1/models list; otherwise it's 401. We still cannot filter the
-		// list contents per key (CPA limitation above), only hide/show it.
+		if isGeminiDetail && geminiDetail != "" {
+			// It cannot synthesize virtual alias details. Never disclose some
+			// unrelated global model under a colliding alias.
+			rule, ok := key.ModelForAlias(geminiDetail)
+			if !ok || rule.TargetModel != geminiDetail {
+				decision.Reason = "model_not_allowed"
+				return decision
+			}
+		}
 		if key.AllowModelsEndpoint {
 			decision.Allowed = true
 			decision.Reason = "models_endpoint_allowed"
@@ -904,6 +916,19 @@ func resolveAliasRefsToModels(refs []KeyAliasRef, aliases map[string]*AliasMappi
 		}
 	}
 	return out
+}
+
+// CatalogModels snapshots the active directory grant. IDs come from the host's
+// successful authentication. Revocation between authentication and response
+// must not disclose a stale or unfiltered catalog.
+func (s *Store) CatalogModels(id string) []ModelRule {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	key := s.keys[id]
+	if !s.enabled || key == nil || !key.Enabled || !key.AllowModelsEndpoint {
+		return nil
+	}
+	return append([]ModelRule(nil), key.Models...)
 }
 
 func (s *Store) Keys() []KeyConfig {

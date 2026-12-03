@@ -223,6 +223,9 @@ func (a *App) interceptResponse(raw []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return nil, err
 	}
+	if req.Kind == "model_list" {
+		return OKEnvelope(a.modelDirectory(req))
+	}
 	// NOTE: billing is NOT done here. The host only invokes
 	// response.intercept_after for non-streaming responses (the streaming path
 	// goes through response.intercept_stream_chunk, which we don't handle).
