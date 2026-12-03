@@ -8,6 +8,8 @@ plugins:
     cpa-key-policy:
       enabled: true
       priority: 10
+      # Filter eligible credentials, then let CPA routing.session-affinity bind a session.
+      host_account_selection: false
       # Runtime source of truth once created (keys, aliases, classify rules, usage).
       state_file: "cpa-key-policy-state.json"
       # 开启后忽略别名目标的 group，使用 CPA 凭证权重进行全局加权轮询。

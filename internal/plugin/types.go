@@ -86,6 +86,7 @@ type ConfigField struct {
 }
 
 type Capabilities struct {
+	SchedulerAcrossPriorities     bool `json:"scheduler_across_priorities,omitempty"`
 	FrontendAuthProvider          bool `json:"frontend_auth_provider"`
 	FrontendAuthProviderExclusive bool `json:"frontend_auth_provider_exclusive,omitempty"`
 	ModelRouter                   bool `json:"model_router"`
@@ -161,6 +162,7 @@ type SchedulerAuthCandidate struct {
 }
 
 type SchedulerPickResponse struct {
+	ExcludeCandidates []string `json:"ExcludeCandidates,omitempty"`
 	// AuthID picks a specific candidate; leave empty and set Handled=false to
 	// defer to the host scheduler.
 	AuthID string `json:"AuthID,omitempty"`

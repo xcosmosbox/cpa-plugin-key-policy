@@ -8,17 +8,19 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"cpa-key-policy/internal/plugin/web"
 	"cpa-key-policy/internal/policy"
 )
 
 type App struct {
-	store         *policy.Store
-	classifyMu    sync.RWMutex
-	classifyCache map[string][]string
-	schedulerMu   sync.Mutex
-	schedulerRR   map[string]*smoothWeightedState
+	hostAccountSelection atomic.Bool
+	store                *policy.Store
+	classifyMu           sync.RWMutex
+	classifyCache        map[string][]string
+	schedulerMu          sync.Mutex
+	schedulerRR          map[string]*smoothWeightedState
 }
 
 const classifyCacheCapacity = 4096
@@ -98,6 +100,7 @@ func (a *App) configure(raw []byte) error {
 	})
 	a.clearClassifyCache()
 	a.clearSchedulerState()
+	a.hostAccountSelection.Store(cfg.HostAccountSelection)
 	a.store.StartUsageFlusher()
 	return nil
 }
@@ -118,6 +121,7 @@ func (a *App) registration() Registration {
 			ConfigFields: []ConfigField{
 				{Name: "enabled", Type: "boolean", Description: "Enable or disable this plugin without unloading it."},
 				{Name: "state_file", Type: "string", Description: "JSON state file used for key policy changes made through the Management API."},
+				{Name: "host_account_selection", Type: "boolean", Description: "Apply the key’s credential group before the CPA host selector, including session affinity."},
 				{Name: "global_weighted_round_robin", Type: "boolean", Description: "忽略别名目标的 group，对当前 provider/model 的全部候选凭证执行全局加权轮询。"},
 				{Name: "keys", Type: "array", Description: "Initial downstream key policy list. State file wins after it exists."},
 			},
@@ -127,6 +131,7 @@ func (a *App) registration() Registration {
 			FrontendAuthProviderExclusive: false,
 			ModelRouter:                   true,
 			Scheduler:                     true,
+			SchedulerAcrossPriorities:     a.hostAccountSelection.Load(),
 			ResponseInterceptor:           true,
 			UsagePlugin:                   true,
 			ManagementAPI:                 true,
@@ -270,6 +275,9 @@ func (a *App) pickScheduler(raw []byte) ([]byte, error) {
 	var req SchedulerPickRequest
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return nil, err
+	}
+	if a.hostAccountSelection.Load() {
+		return a.filterForHost(req)
 	}
 	group := schedulerGroupFromMetadata(req.Options.Metadata)
 	globalMode := a.store.GlobalWeightedRoundRobin()

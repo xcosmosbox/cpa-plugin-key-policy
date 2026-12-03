@@ -15,6 +15,7 @@ import (
 )
 
 type Config struct {
+	HostAccountSelection     bool        `yaml:"host_account_selection" json:"host_account_selection"`
 	Enabled                  bool        `yaml:"enabled" json:"enabled"`
 	StateFile                string      `yaml:"state_file" json:"state_file"`
 	GlobalWeightedRoundRobin bool        `yaml:"global_weighted_round_robin,omitempty" json:"global_weighted_round_robin,omitempty"`

@@ -1,6 +1,8 @@
 package policy
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -743,6 +745,43 @@ func (s *Store) AliasUsageFor(keyID string) (KeyConfig, []AliasUsageEntry, bool)
 		return *key, rows, true
 	}
 	return *key, usage.AliasUsage(*key), true
+}
+
+// SchedulerKey resolves the authenticated principal. For query-authenticated
+// clients the scheduler does not receive the original query, only CPA's scope.
+func (s *Store) SchedulerKey(secret, callerScope string) *KeyConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.enabled {
+		return nil
+	}
+	var key *KeyConfig
+	if secret != "" {
+		if hash, err := HashKey(secret); err == nil {
+			key = s.keysByHash[hash]
+		}
+	}
+	if callerScope != "" && (key == nil || policyCallerScope(key.ID) != callerScope) {
+		key = nil
+		for id, candidate := range s.keys {
+			if policyCallerScope(id) == callerScope {
+				key = candidate
+				break
+			}
+		}
+	}
+	if key == nil {
+		return nil
+	}
+	copy := *key
+	copy.Models = append([]ModelRule(nil), key.Models...)
+	return &copy
+}
+
+// The domain separator and digest are CPA v8's session.CallerScope contract.
+func policyCallerScope(id string) string {
+	sum := sha256.Sum256([]byte("cli-proxy-api:caller-scope:v1\x00" + id))
+	return hex.EncodeToString(sum[:])
 }
 
 // FindByAPIKey resolves a downstream plain key to policy (copy). Returns nil when unknown.

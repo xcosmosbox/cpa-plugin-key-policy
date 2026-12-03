@@ -134,6 +134,8 @@ plugins:
 
 说明：
 
+- 在 CPA v8.1.11 上，可设置 `host_account_selection: true`，由 Key Policy 排除不可用组和零权重凭证，再由 CPA 在剩余凭证中选择账号。与 `routing.session-affinity: true` 配合时，同会话、同模型沿用当前绑定，额度耗尽后由 CPA 在允许的组内重新绑定。要按组隔离，保持 `global_weighted_round_robin: false`。
+- 若同一别名将同一提供商的同一目标模型绑定到多个不同组，v8.1.11 的调度请求可能无法区分所选组；此模式会拒绝歧义请求。可为这些组使用不同别名。
 - 若已有 `state_file`，则以其中的 keys / 别名 / 归类 / 用量为准。
 - `global_weighted_round_robin: true` 会忽略别名目标选中的 group，把当前 provider/model 的所有候选凭证放入同一个全局权重池。默认为 `false`。
 - 开启该选项后，别名层的 group 仍会轮询，但不再限制最终凭证；分配比例只由 CPA 凭证页的 Weight 决定。
