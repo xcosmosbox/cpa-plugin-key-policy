@@ -46,7 +46,11 @@ export interface UsageSummary {
   weekly_call_count?: number;
 }
 
+export interface AccountPool { all:boolean; ids?: string[] }
+
 export interface KeyPublic {
+  account_pool?: AccountPool;
+  available_models?: string[];
   id: string;
   name: string;
   enabled: boolean;
@@ -64,6 +68,7 @@ export interface KeyPublic {
 }
 
 export interface KeyWriteRequest {
+  account_pool?: AccountPool;
   id: string;
   name?: string;
   enabled?: boolean;

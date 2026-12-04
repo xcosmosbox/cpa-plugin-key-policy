@@ -13,6 +13,10 @@ In plain words: you issue your own `cpa_…` keys to clients. Each key only sees
 
 ---
 
+## Per-key upstream accounts
+
+Create or edit a Key to select its upstream credential records. All accounts, including future accounts, are selected by default. Clearing an individual checkbox switches to a fixed list of credential IDs. An empty selection grants no models. The catalog includes the union of models registered for those accounts and configured aliases with an eligible target. Session affinity and retries use only the selected accounts. The plugin reads the host model registry, not upstream secrets.
+
 ## What it does (human version)
 
 1. **Issue keys** — create many downstream keys; each has an allow-list of models (or shared aliases).

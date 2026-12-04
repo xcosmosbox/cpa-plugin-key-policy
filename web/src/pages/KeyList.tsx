@@ -138,7 +138,7 @@ function KeyCard({
   const limit = k.usage.daily_limit_usd > 0 ? k.usage.daily_limit_usd : 0;
   const pct = limit > 0 ? Math.min(100, (k.usage.daily_usd / limit) * 100) : 0;
   const over = limit > 0 && k.usage.daily_usd >= limit;
-  const models = k.models ?? [];
+  const models = k.available_models?.map(alias => ({alias})) ?? k.models ?? [];
   // Deduplicate by alias name for display: a multi-target alias resolves
   // to multiple ModelRules sharing one alias, but the key list should show
   // each alias once (not 'test' twice for a 2-target alias).

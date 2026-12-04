@@ -1,4 +1,5 @@
 {
+  "pool": {"title": "可用上游帳號", "all": "全部帳號（含以後新增的帳號）", "failed": "無法取得帳號清單，請重新整理。", "loading": "讀取帳號中…", "unavailable": "已移除或暫不可用", "models": "所選帳號支援的模型", "pricing": "自訂別名及價格"},
   "header": {
     "title": "cpa-key-policy 管理面板",
     "keyList": "Key 列表",

@@ -32,6 +32,12 @@ typedef struct {
 	cliproxy_plugin_shutdown_fn shutdown;
 } cliproxy_plugin_api;
 
+static cliproxy_host_api model_host;
+static void set_model_host(const cliproxy_host_api* host) { model_host = *host; }
+static int read_auth_models(cliproxy_buffer* out) {
+    return model_host.call(model_host.host_ctx, "host.auth.models", (const uint8_t*)"{}", 2, out);
+}
+static void free_models(cliproxy_buffer out) { model_host.free_buffer(out.ptr, out.len); }
 extern int cliproxyPluginCall(char*, uint8_t*, size_t, cliproxy_buffer*);
 extern void cliproxyPluginFree(void*, size_t);
 extern void cliproxyPluginShutdown(void);
@@ -39,6 +45,9 @@ extern void cliproxyPluginShutdown(void);
 import "C"
 
 import (
+	"cpa-key-policy/internal/policy"
+	"encoding/json"
+	"errors"
 	"unsafe"
 
 	"cpa-key-policy/internal/plugin"
@@ -48,12 +57,36 @@ var app = plugin.NewApp()
 
 func main() {}
 
+// Read only credential identifiers, providers and advertised model names.
+func readAccountModels() ([]policy.AccountModels, error) {
+	var buf C.cliproxy_buffer
+	rc := C.read_auth_models(&buf)
+	if buf.ptr == nil {
+		return nil, errors.New("account catalog unavailable")
+	}
+	defer C.free_models(buf)
+	if rc != 0 || uint64(buf.len) > 32<<20 {
+		return nil, errors.New("account catalog unavailable")
+	}
+	var result struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Accounts []policy.AccountModels `json:"credentials"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(C.GoBytes(buf.ptr, C.int(buf.len)), &result); err != nil || !result.OK || result.Result.Accounts == nil {
+		return nil, errors.New("invalid account catalog")
+	}
+	return result.Result.Accounts, nil
+}
+
 //export cliproxy_plugin_init
 func cliproxy_plugin_init(host *C.cliproxy_host_api, api *C.cliproxy_plugin_api) C.int {
-	_ = host
-	if api == nil {
+	if api == nil || host == nil || host.abi_version != 1 || host.call == nil || host.free_buffer == nil {
 		return 1
 	}
+	C.set_model_host(host)
+	app.SetAccountSource(readAccountModels)
 	api.abi_version = C.uint32_t(plugin.ABIVersion)
 	api.call = C.cliproxy_plugin_call_fn(C.cliproxyPluginCall)
 	api.free_buffer = C.cliproxy_plugin_free_fn(C.cliproxyPluginFree)

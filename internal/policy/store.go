@@ -14,6 +14,7 @@ import (
 )
 
 type Store struct {
+	AccountSource            func() ([]AccountModels, error)
 	mu                       sync.RWMutex
 	updateMu                 sync.Mutex
 	persistMu                sync.Mutex
@@ -319,6 +320,9 @@ func (s *Store) Authenticate(method, path string, headers http.Header, query map
 		return decision
 	}
 	if decision.ModelList {
+		if isGeminiDetail {
+			s.useAccountModels(key)
+		}
 		if isGeminiDetail && geminiDetail != "" {
 			// It cannot synthesize virtual alias details. Never disclose some
 			// unrelated global model under a colliding alias.
@@ -339,6 +343,7 @@ func (s *Store) Authenticate(method, path string, headers http.Header, query map
 	requested := ExtractRequestedModel(path, query, body)
 	decision.Requested = requested
 	if requested != "" {
+		s.useAccountModels(key)
 		// Must use the same multi-target selection as Route (priority /
 		// round-robin), not ModelForAlias which always returns the first
 		// match. Otherwise metadata["group"] can pin the wrong tier while
@@ -416,6 +421,7 @@ func (s *Store) Route(headers http.Header, query map[string][]string, requested 
 	if rule, ok := s.takePick(key.ID, requested); ok {
 		return rule, key.ID, true
 	}
+	s.useAccountModels(key)
 	rule, ok := s.resolveRuleForAlias(key, requested)
 	if !ok {
 		return ModelRule{}, key.ID, false
@@ -631,7 +637,14 @@ func (s *Store) RecordUsage(apiKeyOrID, alias, model string, failed bool, detail
 	if resolved == "" {
 		return 0
 	}
-	rule, _ := key.ModelForAlias(resolved)
+	rule, configured := key.ModelForAlias(resolved)
+	if s.AccountSource != nil && !configured {
+		native, exists := s.globalPrice(ModelRule{Alias: resolved, TargetModel: resolved})
+		if exists {
+			key.Models = append(key.Models, native)
+			rule = native
+		}
+	}
 
 	// Per-call billing: a fixed USD charge per SUCCESSFUL request, independent
 	// of token counts. Failed requests are not charged and don't count. A
@@ -961,13 +974,28 @@ func resolveAliasRefsToModels(refs []KeyAliasRef, aliases map[string]*AliasMappi
 // successful authentication. Revocation between authentication and response
 // must not disclose a stale or unfiltered catalog.
 func (s *Store) CatalogModels(id string) []ModelRule {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	key := s.keys[id]
-	if !s.enabled || key == nil || !key.Enabled || !key.AllowModelsEndpoint {
+	key := s.findByID(id)
+	if !s.Enabled() || key == nil || !key.Enabled || !key.AllowModelsEndpoint {
 		return nil
 	}
-	return append([]ModelRule(nil), key.Models...)
+	s.useAccountModels(key)
+	return key.Models
+}
+
+// The management list displays the effective grants even if the public catalog is disabled.
+func (s *Store) AvailableModelIDs(key KeyConfig) []string {
+	s.useAccountModels(&key)
+	seen := map[string]bool{}
+	ids := make([]string, 0, len(key.Models))
+	for _, rule := range key.Models {
+		name := strings.ToLower(rule.Alias)
+		if !seen[name] {
+			ids = append(ids, rule.Alias)
+			seen[name] = true
+		}
+	}
+	sort.Strings(ids)
+	return ids
 }
 
 func (s *Store) Keys() []KeyConfig {

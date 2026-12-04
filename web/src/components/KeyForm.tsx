@@ -1,13 +1,13 @@
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
-import type { KeyPublic, ModelRule, AliasMapping } from "../types";
-import ModelPicker from "./ModelPicker";
+import AccountPoolField from "./AccountPoolField";
+import type { KeyPublic, ModelRule, AliasMapping, AccountPool } from "../types";
 import { getPriceTable, lookupPrice, type PriceTable } from "../store/modelPrices";
 import { fetchAliases } from "../api/mappings";
 import { formatTierLabel } from "../api/models";
 import { useT } from "../i18n";
 
 export interface KeyFormValues {
+  account_pool: AccountPool;
   id: string;
   name: string;
   enabled: boolean;
@@ -15,9 +15,6 @@ export interface KeyFormValues {
   models: ModelRule[];
   daily_limit_usd: number;
   weekly_limit_usd: number;
-  // Per-key override for GET /v1/models. CPA cannot filter the model list per
-  // downstream key, so the only plugin-enforceable choice is binary: 401 (hide
-  // the list) or allow (client sees the full global list). Default false.
   allow_models_endpoint?: boolean;
 }
 
@@ -75,18 +72,17 @@ export default function KeyForm({
   onSubmit,
   onCancel,
   error,
-  pickPath,
   dangerLabel,
   onDanger,
 }: Props) {
-  const nav = useNavigate();
+  const [pool,setPool] = useState<AccountPool>(initial?.account_pool ?? {all:true});
   const [id, setId] = useState(initial?.id ?? "");
   const [name, setName] = useState(initial?.name ?? "");
   const [enabled, setEnabled] = useState(initial?.enabled ?? true);
   const [rpm, setRpm] = useState(initial?.rpm ?? 0);
   const [dailyLimit, setDailyLimit] = useState(initial?.daily_limit_usd ?? 0);
   const [weeklyLimit, setWeeklyLimit] = useState(initial?.weekly_limit_usd ?? 0);
-  const [allowModels, setAllowModels] = useState<boolean>(initial?.allow_models_endpoint ?? false);
+  const [allowModels, setAllowModels] = useState<boolean>(initial ? !!initial.allow_models_endpoint : true);
   const t = useT();
 
   // Pricing table keyed by alias (lowercased) so it survives picker re-emits.
@@ -200,26 +196,6 @@ export default function KeyForm({
     };
   }, []);
 
-  // ModelPicker emits fresh ModelRule[] on every selection change (and once
-  // when the catalog finishes loading). We must NOT let those re-emits wipe
-  // pricing the user already typed: when merging, preserve existing rows and
-  // only (a) add empty rows for newly-selected aliases, (b) drop rows for
-  // aliases that are no longer selected. Keys already present are copied
-  // through untouched. Wrapped in useCallback so ModelPicker's emit effect
-  // does not re-fire on every KeyForm re-render (which would otherwise loop
-  // and risk dropping mid-typing values).
-  const handleModelsChange = useCallback((next: ModelRule[]) => {
-    setModels(next);
-    setPrices((prev) => {
-      const updated: Record<string, PriceRow> = {};
-      for (const m of next) {
-        const key = priceKey(m);
-        updated[key] = prev[key] ?? { input_price_per_million: 0, output_price_per_million: 0, cache_read_price_per_million: 0, billing_mode: "tokens", per_call_usd: 0 };
-      }
-      // Rows for (group,alias) pairs no longer selected simply aren't copied.
-      return updated;
-    });
-  }, []);
 
   const setPrice = (m: ModelRule, field: keyof PriceRow, value: string) => {
     const key = priceKey(m);
@@ -277,6 +253,7 @@ export default function KeyForm({
     setBusy(true);
     try {
       await onSubmit({
+        account_pool: pool,
         id: id.trim(),
         name: name.trim(),
         enabled,
@@ -516,6 +493,7 @@ export default function KeyForm({
 
   return (
     <form className="card key-form" onSubmit={submit}>
+      <AccountPoolField value={pool} onChange={setPool} />
       <div className="mobile-only kf-sections">
         {section(t("keyForm.mobile.sectionBasic"), (
           <>
@@ -595,7 +573,7 @@ export default function KeyForm({
           </>
         ))}
         <section className="kf-section mobile-only">
-          <div className="section-label">{t("keyForm.mobile.sectionModels")}</div>
+          <div className="section-label">{t("pool.pricing")}</div>
           {globalAliases.length > 0 && (
             <div className="form-row kf-alias-pick" style={{ marginBottom: 12 }}>
               <div className="kf-alias-chips">
@@ -610,26 +588,6 @@ export default function KeyForm({
               </div>
             </div>
           )}
-          <div className="form-row" style={{ marginBottom: 12 }}>
-            {pickPath ? (
-              <div className="model-chips-box">
-                {models.length === 0 && <span className="mc-empty">{t("keyForm.modelsEmpty")}</span>}
-                {models.map((m) => (
-                  <span key={priceKey(m)} className="mc-chip">
-                    {m.alias}{m.group ? " · " + formatTierLabel(t, m.group) : ""}
-                    <button type="button" className="mc-x" onClick={() => {
-                      setModels((prev) => prev.filter((x) => priceKey(x) !== priceKey(m)));
-                    }} aria-label={t("keyForm.removeModel")}>×</button>
-                  </span>
-                ))}
-                <button type="button" className="mc-add" onClick={() => nav(pickPath, { state: { models } })}>
-                  + {t("keyForm.addModel")}
-                </button>
-              </div>
-            ) : (
-              <ModelPicker initial={initial?.models} onChange={handleModelsChange} />
-            )}
-          </div>
           {models.length > 0 && (
             <div className="kf-model-list">
               {models.map((m) => {
@@ -757,7 +715,7 @@ export default function KeyForm({
 
       {globalAliases.length > 0 && (
         <div className="form-row kf-alias-pick">
-          <label>{t("keyForm.existingAliases")}</label>
+          <label>{t("pool.pricing")}</label>
           <div className="kf-alias-chips">
             {globalAliases.map((a) => {
               const on = aliasSelected(a);
@@ -776,28 +734,6 @@ export default function KeyForm({
           </div>
         </div>
       )}
-
-      <div className="form-row">
-        <label>{t("keyForm.modelsLabel")}</label>
-        {pickPath ? (
-          <div className="model-chips-box">
-            {models.length === 0 && <span className="mc-empty">{t("keyForm.modelsEmpty")}</span>}
-            {models.map((m) => (
-              <span key={priceKey(m)} className="mc-chip">
-                {m.alias}{m.group ? " · " + m.group : ""}
-                <button type="button" className="mc-x" onClick={() => {
-                  setModels((prev) => prev.filter((x) => priceKey(x) !== priceKey(m)));
-                }} aria-label={t("keyForm.removeModel")}>×</button>
-              </span>
-            ))}
-            <button type="button" className="mc-add" onClick={() => nav(pickPath, { state: { models } })}>
-              + {t("keyForm.addModel")}
-            </button>
-          </div>
-        ) : (
-          <ModelPicker initial={initial?.models} onChange={handleModelsChange} />
-        )}
-      </div>
 
       {/* Per-alias pricing table. Stamped onto each ModelRule at submit.
           Each row toggles between token pricing (default) and per-call fixed

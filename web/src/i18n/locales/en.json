@@ -1,4 +1,5 @@
 {
+  "pool": {"title": "Upstream accounts", "all": "All accounts, including future accounts", "failed": "Could not retrieve accounts. Refresh to retry.", "loading": "Loading accounts…", "unavailable": "Missing or unavailable", "models": "Models registered by these accounts", "pricing": "Custom aliases and prices"},
   "header": {
     "title": "cpa-key-policy Management",
     "keyList": "Keys",

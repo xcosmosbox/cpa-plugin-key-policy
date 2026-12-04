@@ -25,6 +25,9 @@ type App struct {
 
 const classifyCacheCapacity = 4096
 
+// Only the production host supplies the live credential/model registry.
+func (a *App) SetAccountSource(f func() ([]policy.AccountModels, error)) { a.store.AccountSource = f }
+
 func NewApp() *App {
 	store := policy.NewStore()
 	_ = store.Configure(policy.DefaultConfig())
@@ -131,7 +134,7 @@ func (a *App) registration() Registration {
 			FrontendAuthProviderExclusive: false,
 			ModelRouter:                   true,
 			Scheduler:                     true,
-			SchedulerAcrossPriorities:     a.hostAccountSelection.Load(),
+			SchedulerAcrossPriorities:     a.hostAccountSelection.Load() || a.store.AccountSource != nil,
 			ResponseInterceptor:           true,
 			UsagePlugin:                   true,
 			ManagementAPI:                 true,
@@ -276,7 +279,7 @@ func (a *App) pickScheduler(raw []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return nil, err
 	}
-	if a.hostAccountSelection.Load() {
+	if a.hostAccountSelection.Load() || a.store.AccountSource != nil {
 		return a.filterForHost(req)
 	}
 	group := schedulerGroupFromMetadata(req.Options.Metadata)
@@ -514,6 +517,7 @@ func (a *App) managementRegistration() ManagementRegistrationResponse {
 	base := "/plugins/" + PluginID
 	return ManagementRegistrationResponse{
 		Routes: []ManagementRoute{
+			{Method: http.MethodGet, Path: base + "/accounts", Description: "Credential identifiers and their registered models."},
 			{Method: http.MethodGet, Path: base + "/keys", Description: "List downstream CPA key policies."},
 			{Method: http.MethodPost, Path: base + "/keys", Description: "Create a downstream CPA key policy."},
 			{Method: http.MethodPatch, Path: base + "/keys", Description: "Update a downstream CPA key policy by id."},
@@ -557,6 +561,15 @@ func (a *App) handleManagement(raw []byte) ([]byte, error) {
 
 	base := "/v0/management/plugins/" + PluginID
 	switch {
+	case req.Method == http.MethodGet && path == base+"/accounts":
+		if a.store.AccountSource == nil {
+			return OKEnvelope(jsonError(503, "no_catalog", "Account registry unavailable"))
+		}
+		accounts, err := a.store.AccountSource()
+		if err != nil {
+			return OKEnvelope(jsonError(503, "no_catalog", "Account registry unavailable"))
+		}
+		return OKEnvelope(jsonResponse(http.StatusOK, map[string]any{"accounts": accounts}))
 	case req.Method == http.MethodGet && path == base+"/keys":
 		return OKEnvelope(jsonResponse(http.StatusOK, map[string]any{"keys": a.publicKeys(a.store.Keys())}))
 	case req.Method == http.MethodPost && path == base+"/keys":
@@ -626,6 +639,7 @@ func (a *App) updateSchedulerSettings(body []byte) ManagementResponse {
 }
 
 type keyWriteRequest struct {
+	AccountPool         *policy.AccountPool  `json:"account_pool,omitempty"`
 	ID                  string               `json:"id"`
 	Name                *string              `json:"name,omitempty"`
 	Enabled             *bool                `json:"enabled,omitempty"`
@@ -639,6 +653,8 @@ type keyWriteRequest struct {
 }
 
 type publicKey struct {
+	AvailableModels     []string             `json:"available_models"`
+	AccountPool         *policy.AccountPool  `json:"account_pool,omitempty"`
 	ID                  string               `json:"id"`
 	Name                string               `json:"name"`
 	Enabled             bool                 `json:"enabled"`
@@ -691,6 +707,7 @@ func (a *App) createKey(body []byte) ManagementResponse {
 	}
 	item := policy.KeyConfig{
 		ID:                  req.ID,
+		AccountPool:         req.AccountPool,
 		Name:                name,
 		Enabled:             enabled,
 		KeyHash:             hash,
@@ -733,6 +750,9 @@ func (a *App) patchKey(body []byte) ManagementResponse {
 	}
 	if current == nil {
 		return jsonError(http.StatusNotFound, "not_found", "key not found")
+	}
+	if req.AccountPool != nil {
+		current.AccountPool = req.AccountPool
 	}
 	if req.Name != nil {
 		current.Name = strings.TrimSpace(*req.Name)
@@ -857,11 +877,13 @@ func (a *App) publicKeys(keys []policy.KeyConfig) []publicKey {
 
 func (a *App) publicKeyFromConfig(key policy.KeyConfig) publicKey {
 	out := publicKey{
-		ID:         key.ID,
-		Name:       key.Name,
-		Enabled:    key.Enabled,
-		KeyPreview: key.KeyPreview,
-		RPM:        key.RPM,
+		ID:              key.ID,
+		AccountPool:     key.AccountPool,
+		AvailableModels: a.store.AvailableModelIDs(key),
+		Name:            key.Name,
+		Enabled:         key.Enabled,
+		KeyPreview:      key.KeyPreview,
+		RPM:             key.RPM,
 		// Ensure models/aliases always serialize as [] (never null). A nil slice
 		// would marshal to JSON null, which the UI accesses as .length and
 		// crashes on. Models is derived (resolved from Aliases × global table);

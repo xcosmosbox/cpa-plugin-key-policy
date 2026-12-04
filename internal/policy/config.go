@@ -30,14 +30,33 @@ type Config struct {
 	ClassifyRules []ClassifyRule `yaml:"classify_rules,omitempty" json:"classify_rules,omitempty"`
 }
 
+type AccountPool struct {
+	All bool     `json:"all" yaml:"all"`
+	IDs []string `json:"ids,omitempty" yaml:"ids,omitempty"`
+}
+
+// An absent pool is the all-accounts default for existing and newly issued keys.
+func (p *AccountPool) Allows(id string) bool {
+	if p == nil || p.All {
+		return true
+	}
+	for _, selected := range p.IDs {
+		if selected == id {
+			return true
+		}
+	}
+	return false
+}
+
 type KeyConfig struct {
-	ID         string      `yaml:"id" json:"id"`
-	Name       string      `yaml:"name" json:"name"`
-	Enabled    bool        `yaml:"enabled" json:"enabled"`
-	KeyHash    string      `yaml:"key_hash" json:"key_hash"`
-	KeyPreview string      `yaml:"key_preview" json:"key_preview"`
-	RPM        int         `yaml:"rpm" json:"rpm"`
-	Models     []ModelRule `yaml:"models" json:"models"`
+	AccountPool *AccountPool `json:"account_pool,omitempty" yaml:"account_pool,omitempty"`
+	ID          string       `yaml:"id" json:"id"`
+	Name        string       `yaml:"name" json:"name"`
+	Enabled     bool         `yaml:"enabled" json:"enabled"`
+	KeyHash     string       `yaml:"key_hash" json:"key_hash"`
+	KeyPreview  string       `yaml:"key_preview" json:"key_preview"`
+	RPM         int          `yaml:"rpm" json:"rpm"`
+	Models      []ModelRule  `yaml:"models" json:"models"`
 	// Aliases references global alias mappings by name. When non-empty, the key
 	// uses these aliases for routing and billing. Per-key price overrides are
 	// optional (nil = use global alias pricing). This field coexists with

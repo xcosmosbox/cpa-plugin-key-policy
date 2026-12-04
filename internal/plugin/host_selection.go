@@ -22,7 +22,9 @@ func (a *App) filterForHost(req SchedulerPickRequest) ([]byte, error) {
 	}
 	requested, _ := meta["requested_model"].(string)
 	group := schedulerGroupFromMetadata(meta)
-	if !a.store.GlobalWeightedRoundRobin() {
+	if a.store.AccountSource != nil {
+		group = "" // Per-key credential IDs replace tier selection.
+	} else if !a.store.GlobalWeightedRoundRobin() {
 		var ok bool
 		group, ok = routedGroup(key, requested, req, group)
 		if !ok {
@@ -35,7 +37,7 @@ func (a *App) filterForHost(req SchedulerPickRequest) ([]byte, error) {
 	for _, c := range req.Candidates {
 		// CPA already evaluated cooldowns for this particular model. The account-wide
 		// status can still say "error" after this model has recovered.
-		if schedulerCandidateWeight(c) <= 0 ||
+		if !key.AccountPool.Allows(c.ID) || schedulerCandidateWeight(c) <= 0 ||
 			(group != "" && !a.candidateMatchesGroup(c, group)) {
 			excluded = append(excluded, c.ID)
 		}
