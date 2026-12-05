@@ -34,16 +34,26 @@ func (a *App) filterForHost(req SchedulerPickRequest) ([]byte, error) {
 		group = ""
 	}
 	excluded := make([]string, 0)
+	eligible := make([]SchedulerAuthCandidate, 0, len(req.Candidates))
 	for _, c := range req.Candidates {
 		// CPA already evaluated cooldowns for this particular model. The account-wide
 		// status can still say "error" after this model has recovered.
 		if !key.AccountPool.Allows(c.ID) || schedulerCandidateWeight(c) <= 0 ||
 			(group != "" && !a.candidateMatchesGroup(c, group)) {
 			excluded = append(excluded, c.ID)
+		} else {
+			eligible = append(eligible, c)
 		}
 	}
 	if len(excluded) == len(req.Candidates) {
 		return ErrorEnvelope("auth_not_found", "no available credential in the selected policy group", http.StatusServiceUnavailable), nil
+	}
+	if account := a.balancer.pick(key.ID, req, eligible); account != "" {
+		for _, c := range eligible {
+			if c.ID != account {
+				excluded = append(excluded, c.ID)
+			}
+		}
 	}
 	return OKEnvelope(SchedulerPickResponse{ExcludeCandidates: excluded})
 }

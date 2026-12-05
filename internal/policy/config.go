@@ -15,11 +15,12 @@ import (
 )
 
 type Config struct {
-	HostAccountSelection     bool        `yaml:"host_account_selection" json:"host_account_selection"`
-	Enabled                  bool        `yaml:"enabled" json:"enabled"`
-	StateFile                string      `yaml:"state_file" json:"state_file"`
-	GlobalWeightedRoundRobin bool        `yaml:"global_weighted_round_robin,omitempty" json:"global_weighted_round_robin,omitempty"`
-	Keys                     []KeyConfig `yaml:"keys" json:"keys"`
+	SessionBalanceTTL        time.Duration `yaml:"session_balance_ttl,omitempty" json:"-"`
+	HostAccountSelection     bool          `yaml:"host_account_selection" json:"host_account_selection"`
+	Enabled                  bool          `yaml:"enabled" json:"enabled"`
+	StateFile                string        `yaml:"state_file" json:"state_file"`
+	GlobalWeightedRoundRobin bool          `yaml:"global_weighted_round_robin,omitempty" json:"global_weighted_round_robin,omitempty"`
+	Keys                     []KeyConfig   `yaml:"keys" json:"keys"`
 	// Aliases is the global alias mapping table. Each entry maps a downstream
 	// alias name to one or more (provider, model, group) targets with a shared
 	// pricing config. Keys reference aliases by name via KeyAliasRef.
@@ -317,6 +318,9 @@ func DecodeConfig(raw []byte) (Config, error) {
 	}
 	if err := normalizeConfig(&cfg); err != nil {
 		return Config{}, err
+	}
+	if cfg.SessionBalanceTTL < 0 {
+		return Config{}, errors.New("session_balance_ttl must be nonnegative")
 	}
 	return cfg, nil
 }

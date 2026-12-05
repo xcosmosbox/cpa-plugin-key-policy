@@ -17,6 +17,14 @@ In plain words: you issue your own `cpa_…` keys to clients. Each key only sees
 
 Create or edit a Key to select its upstream credential records. All accounts, including future accounts, are selected by default. Clearing an individual checkbox switches to a fixed list of credential IDs. An empty selection grants no models. The catalog includes the union of models registered for those accounts and configured aliases with an eligible target. Session affinity and retries use only the selected accounts. The plugin reads the host model registry, not upstream secrets.
 
+### Per-key pool session balancing
+
+Set `session_balance_ttl: 1h` in the plugin config and enable CPA's `routing.session-affinity` with the same `routing.session-affinity-ttl` (host default: one hour). Omitting the plugin TTL or setting it to zero preserves the previous scheduler.
+
+New sessions choose among this key's healthy, model-compatible accounts by the number of active sessions from **all** keys on each account. Repeated requests and compatible models from the same key/session on the same account count once. Load ties favor higher credential priority, then use a random tie break. CPA does not supply fresh comparable balance data to this callback. An eligible bound account stays selected. If it becomes ineligible, rebinding stays inside the key's pool. Idle expiry starts after outstanding requests finish. Requests without an explicit client session header follow CPA's normal selection.
+
+The host cannot export existing affinity bindings to scheduler plugins. For one TTL after activation or plugin-library replacement, an unknown session delegates its first choice to CPA and the plugin adopts the credential actually selected. UUIDv7 sessions demonstrably created after activation are balanced immediately. Pre-existing sessions that have not returned yet are not counted during migration. Ordinary same-TTL configuration reloads preserve the in-memory ledger.
+
 ## What it does (human version)
 
 1. **Issue keys** — create many downstream keys; each has an allow-list of models (or shared aliases).

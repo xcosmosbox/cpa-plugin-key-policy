@@ -15,6 +15,7 @@ import (
 )
 
 type App struct {
+	balancer             poolBalancer
 	hostAccountSelection atomic.Bool
 	store                *policy.Store
 	classifyMu           sync.RWMutex
@@ -59,6 +60,10 @@ func (a *App) handleMethod(method string, request []byte) ([]byte, error) {
 		return a.routeModel(request)
 	case MethodSchedulerPick:
 		return a.pickScheduler(request)
+	case "request.intercept_before":
+		return OKEnvelope(struct{}{})
+	case "request.intercept_after", "request.complete":
+		return a.observeBinding(method, request)
 	case MethodResponseInterceptAfter:
 		return a.interceptResponse(request)
 	case MethodUsageHandle:
@@ -103,6 +108,7 @@ func (a *App) configure(raw []byte) error {
 	})
 	a.clearClassifyCache()
 	a.clearSchedulerState()
+	a.balancer.configure(cfg.SessionBalanceTTL)
 	a.hostAccountSelection.Store(cfg.HostAccountSelection)
 	a.store.StartUsageFlusher()
 	return nil
@@ -114,6 +120,9 @@ func (a *App) Shutdown() {
 }
 
 func (a *App) registration() Registration {
+	a.balancer.mu.Lock()
+	balancing := a.balancer.ttl > 0
+	a.balancer.mu.Unlock()
 	return Registration{
 		SchemaVersion: SchemaVersion,
 		Metadata: Metadata{
@@ -124,20 +133,25 @@ func (a *App) registration() Registration {
 			ConfigFields: []ConfigField{
 				{Name: "enabled", Type: "boolean", Description: "Enable or disable this plugin without unloading it."},
 				{Name: "state_file", Type: "string", Description: "JSON state file used for key policy changes made through the Management API."},
+				{Name: "session_balance_ttl", Type: "string", Description: "Balance active client sessions within each permitted account pool; match CPA session-affinity-ttl (e.g. 1h). Zero disables this feature."},
 				{Name: "host_account_selection", Type: "boolean", Description: "Apply the key’s credential group before the CPA host selector, including session affinity."},
 				{Name: "global_weighted_round_robin", Type: "boolean", Description: "忽略别名目标的 group，对当前 provider/model 的全部候选凭证执行全局加权轮询。"},
 				{Name: "keys", Type: "array", Description: "Initial downstream key policy list. State file wins after it exists."},
 			},
 		},
 		Capabilities: Capabilities{
-			FrontendAuthProvider:          true,
-			FrontendAuthProviderExclusive: false,
-			ModelRouter:                   true,
-			Scheduler:                     true,
-			SchedulerAcrossPriorities:     a.hostAccountSelection.Load() || a.store.AccountSource != nil,
-			ResponseInterceptor:           true,
-			UsagePlugin:                   true,
-			ManagementAPI:                 true,
+			RequestInterceptor:               balancing,
+			RequestLifecyclePlugin:           balancing,
+			RequestInterceptorOmitBodyBefore: balancing,
+			RequestInterceptorOmitBodyAfter:  balancing,
+			FrontendAuthProvider:             true,
+			FrontendAuthProviderExclusive:    false,
+			ModelRouter:                      true,
+			Scheduler:                        true,
+			SchedulerAcrossPriorities:        a.hostAccountSelection.Load() || a.store.AccountSource != nil,
+			ResponseInterceptor:              true,
+			UsagePlugin:                      true,
+			ManagementAPI:                    true,
 		},
 	}
 }
@@ -722,6 +736,7 @@ func (a *App) createKey(body []byte) ManagementResponse {
 	if err := a.store.UpsertKey(item, true); err != nil {
 		return jsonError(http.StatusBadRequest, "invalid_policy", err.Error())
 	}
+	a.balancer.revoke(item.ID, item.AccountPool, item.Enabled)
 	bodyMap := map[string]any{
 		"key":       a.publicKeyFromConfig(item),
 		"plain_key": plain,
@@ -789,6 +804,9 @@ func (a *App) patchKey(body []byte) ManagementResponse {
 	if err := a.store.UpsertKey(*current, true); err != nil {
 		return jsonError(http.StatusBadRequest, "invalid_policy", err.Error())
 	}
+	if req.AccountPool != nil || req.Enabled != nil {
+		a.balancer.revoke(current.ID, current.AccountPool, current.Enabled)
+	}
 	return jsonResponse(http.StatusOK, map[string]any{"key": a.publicKeyFromConfig(*current)})
 }
 
@@ -796,6 +814,7 @@ func (a *App) deleteKey(id string) ManagementResponse {
 	if err := a.store.DeleteKey(id); err != nil {
 		return storeError(err)
 	}
+	a.balancer.revoke(strings.TrimSpace(id), nil, false)
 	return jsonResponse(http.StatusOK, map[string]any{"deleted": true, "id": strings.TrimSpace(id)})
 }
 

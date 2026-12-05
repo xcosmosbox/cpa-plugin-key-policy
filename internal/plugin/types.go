@@ -8,7 +8,7 @@ import (
 
 const (
 	ABIVersion    uint32 = 1
-	SchemaVersion uint32 = 1
+	SchemaVersion uint32 = 7
 
 	MethodPluginRegister    = "plugin.register"
 	MethodPluginReconfigure = "plugin.reconfigure"
@@ -43,7 +43,7 @@ const (
 const (
 	PluginID   = "cpa-key-policy"
 	PluginName = "cpa-key-policy"
-	Version    = "0.5.1-pools.1"
+	Version    = "0.5.1-pools.2"
 )
 
 type Envelope struct {
@@ -86,14 +86,18 @@ type ConfigField struct {
 }
 
 type Capabilities struct {
-	SchedulerAcrossPriorities     bool `json:"scheduler_across_priorities,omitempty"`
-	FrontendAuthProvider          bool `json:"frontend_auth_provider"`
-	FrontendAuthProviderExclusive bool `json:"frontend_auth_provider_exclusive,omitempty"`
-	ModelRouter                   bool `json:"model_router"`
-	Scheduler                     bool `json:"scheduler,omitempty"`
-	ResponseInterceptor           bool `json:"response_interceptor"`
-	UsagePlugin                   bool `json:"usage_plugin"`
-	ManagementAPI                 bool `json:"management_api"`
+	RequestInterceptor               bool `json:"request_interceptor,omitempty"`
+	RequestInterceptorOmitBodyBefore bool `json:"request_interceptor_omit_body_before,omitempty"`
+	RequestInterceptorOmitBodyAfter  bool `json:"request_interceptor_omit_body_after,omitempty"`
+	RequestLifecyclePlugin           bool `json:"request_lifecycle_plugin,omitempty"`
+	SchedulerAcrossPriorities        bool `json:"scheduler_across_priorities,omitempty"`
+	FrontendAuthProvider             bool `json:"frontend_auth_provider"`
+	FrontendAuthProviderExclusive    bool `json:"frontend_auth_provider_exclusive,omitempty"`
+	ModelRouter                      bool `json:"model_router"`
+	Scheduler                        bool `json:"scheduler,omitempty"`
+	ResponseInterceptor              bool `json:"response_interceptor"`
+	UsagePlugin                      bool `json:"usage_plugin"`
+	ManagementAPI                    bool `json:"management_api"`
 }
 
 type IdentifierResponse struct {
