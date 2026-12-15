@@ -4,9 +4,10 @@ import "strings"
 
 // AccountModels contains only the metadata returned by CPA's host.auth.models.
 type AccountModels struct {
-	ID       string   `json:"id"`
-	Provider string   `json:"provider"`
-	Models   []string `json:"models"`
+	ID        string   `json:"id"`
+	AuthIndex string   `json:"auth_index,omitempty"`
+	Provider  string   `json:"provider"`
+	Models    []string `json:"models"`
 }
 
 type accountModel struct{ provider, model string }
