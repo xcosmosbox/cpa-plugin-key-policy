@@ -532,6 +532,7 @@ func (a *App) managementRegistration() ManagementRegistrationResponse {
 	return ManagementRegistrationResponse{
 		Routes: []ManagementRoute{
 			{Method: http.MethodGet, Path: base + "/accounts", Description: "Credential identifiers and their registered models."},
+			{Method: http.MethodPatch, Path: base + "/prices", Description: "Update shared model prices without editing routing or keys."},
 			{Method: http.MethodGet, Path: base + "/keys", Description: "List downstream CPA key policies."},
 			{Method: http.MethodPost, Path: base + "/keys", Description: "Create a downstream CPA key policy."},
 			{Method: http.MethodPatch, Path: base + "/keys", Description: "Update a downstream CPA key policy by id."},
@@ -575,6 +576,17 @@ func (a *App) handleManagement(raw []byte) ([]byte, error) {
 
 	base := "/v0/management/plugins/" + PluginID
 	switch {
+	case req.Method == http.MethodPatch && path == base+"/prices":
+		var body struct {
+			Prices []policy.KeyAliasRef `json:"prices"`
+		}
+		if err := json.Unmarshal(req.Body, &body); err != nil {
+			return OKEnvelope(jsonError(400, "invalid_json", err.Error()))
+		}
+		if err := a.store.UpdatePrices(body.Prices); err != nil {
+			return OKEnvelope(storeError(err))
+		}
+		return OKEnvelope(jsonResponse(http.StatusOK, map[string]any{"aliases": a.store.AliasesSnapshot()}))
 	case req.Method == http.MethodGet && path == base+"/accounts":
 		if a.store.AccountSource == nil {
 			return OKEnvelope(jsonError(503, "no_catalog", "Account registry unavailable"))
@@ -792,6 +804,10 @@ func (a *App) patchKey(body []byte) ManagementResponse {
 	}
 	if req.Aliases != nil {
 		current.Aliases = req.Aliases
+		// An explicit ref list replaces the derived rules, including on reset.
+		if req.Models == nil {
+			current.Models = nil
+		}
 	}
 	if strings.TrimSpace(req.Key) != "" {
 		hash, err := policy.HashKey(req.Key)

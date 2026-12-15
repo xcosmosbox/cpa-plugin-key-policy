@@ -166,7 +166,8 @@ func (r *ClassifyRule) Compiled() *regexp.Regexp {
 // targets and dispatch mode, but can optionally override pricing per-key.
 // nil pointer fields mean "use the global default".
 type KeyAliasRef struct {
-	Alias string `yaml:"alias" json:"alias"`
+	Alias       string `yaml:"alias" json:"alias"`
+	BillingMode string `yaml:"billing_mode,omitempty" json:"billing_mode,omitempty"`
 	// Optional per-key price overrides. nil = use global alias pricing.
 	InputPricePerMillion     *float64 `yaml:"input_price_per_million,omitempty" json:"input_price_per_million,omitempty"`
 	OutputPricePerMillion    *float64 `yaml:"output_price_per_million,omitempty" json:"output_price_per_million,omitempty"`
@@ -627,6 +628,9 @@ func normalizeConfig(cfg *Config) error {
 		key.Aliases = refs
 		for k := range key.Aliases {
 			ref := &key.Aliases[k]
+			if ref.BillingMode != "" && ref.BillingMode != "tokens" && ref.BillingMode != "per_call" {
+				return fmt.Errorf("invalid billing mode for %q", ref.Alias)
+			}
 			if ref.InputPricePerMillion != nil && *ref.InputPricePerMillion < 0 {
 				return fmt.Errorf("key %q alias %q input_price override cannot be negative", key.ID, ref.Alias)
 			}

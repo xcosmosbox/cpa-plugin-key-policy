@@ -1,9 +1,9 @@
-import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
-import AccountPoolField from "./AccountPoolField";
-import type { KeyPublic, ModelRule, AliasMapping, AccountPool } from "../types";
-import { getPriceTable, lookupPrice, type PriceTable } from "../store/modelPrices";
+import { useEffect, useState, type ReactNode } from "react";
+import AccountPoolField, {type Account} from "./AccountPoolField";
+import type { KeyPublic, KeyAliasRef, AliasMapping, AccountPool } from "../types";
+import { getPriceTable, type PriceTable as Hints } from "../store/modelPrices";
 import { fetchAliases } from "../api/mappings";
-import { formatTierLabel } from "../api/models";
+import PriceTable, {isCustom, priceRows,hasPrice} from "./PriceTable";
 import { useT } from "../i18n";
 
 export interface KeyFormValues {
@@ -12,7 +12,7 @@ export interface KeyFormValues {
   name: string;
   enabled: boolean;
   rpm: number;
-  models: ModelRule[];
+  aliases: KeyAliasRef[];
   daily_limit_usd: number;
   weekly_limit_usd: number;
   allow_models_endpoint?: boolean;
@@ -36,28 +36,6 @@ interface Props {
   // renders a danger-outline button on the far right of the footer.
   dangerLabel?: string;
   onDanger?: () => void;
-}
-
-// Pricing for a single alias, kept in form state alongside the model selection.
-interface PriceRow {
-  input_price_per_million: number;
-  output_price_per_million: number;
-  cache_read_price_per_million: number;
-  // per-call billing toggle + fixed charge. billing_mode "tokens" (default)
-  // uses the three token prices; "per_call" uses per_call_usd per successful
-  // request and ignores the token prices (kept dormant for round-tripping).
-  billing_mode: "tokens" | "per_call";
-  per_call_usd: number;
-}
-
-// Price-map key. A model selected under different tiers (codex free vs team)
-// produces two ModelRules with the SAME alias but different groups — pricing
-// must be tracked per (group, alias) so each row keeps its own numbers. The
-// group prefix (lowercased) disambiguates; aliases without a group use the
-// alias alone, preserving the legacy key shape for non-tiered providers.
-function priceKey(m: { alias: string; group?: string }): string {
-  const g = (m.group ?? "").toLowerCase();
-  return (g ? g + "|" : "") + m.alias.toLowerCase();
 }
 
 function parseNum(value: string): number {
@@ -85,151 +63,31 @@ export default function KeyForm({
   const [allowModels, setAllowModels] = useState<boolean>(initial ? !!initial.allow_models_endpoint : true);
   const t = useT();
 
-  // Pricing table keyed by alias (lowercased) so it survives picker re-emits.
-  const [prices, setPrices] = useState<Record<string, PriceRow>>(() => {
-    const out: Record<string, PriceRow> = {};
-    for (const m of initial?.models ?? []) {
-      out[priceKey(m)] = {
-        input_price_per_million: m.input_price_per_million ?? 0,
-        output_price_per_million: m.output_price_per_million ?? 0,
-        cache_read_price_per_million: m.cache_read_price_per_million ?? 0,
-        billing_mode: m.billing_mode === "per_call" ? "per_call" : "tokens",
-        per_call_usd: m.per_call_usd ?? 0,
-      };
-    }
-    return out;
-  });
-  const [models, setModels] = useState<ModelRule[]>(initial?.models ?? []);
-  const [busy, setBusy] = useState(false);
-  const [localErr, setLocalErr] = useState("");
-  const [expandedPrice, setExpandedPrice] = useState<Record<string, boolean>>({});
-
-  // Global alias table (fetched once on mount). Used by the "已有别名" section
-  // so the user can quickly include an alias's targets instead of picking
-  // each provider+model+group individually from the catalog. Clicking a
-  // global alias adds ALL its targets as ModelRules (so round-robin can rotate
-  // across them); the backend ups-server dedups by alias+provider+target_model
-  // so it reuses the existing global alias instead of creating a duplicate.
-  const [globalAliases, setGlobalAliases] = useState<AliasMapping[]>([]);
-  useEffect(() => {
-    let alive = true;
-    void fetchAliases().then((list) => { if (alive) setGlobalAliases(list); }).catch(() => {});
-    return () => { alive = false; };
-  }, []);
-
-  // aliasSelected reports whether every target of `a` is already in `models`
-  // (i.e. the alias is fully included).
-  const aliasSelected = useCallback((a: AliasMapping) => {
-    return a.targets.every((tgt) =>
-      models.some((m) =>
-        m.alias.toLowerCase() === a.alias.toLowerCase() &&
-        m.provider.toLowerCase() === tgt.provider.toLowerCase() &&
-        m.target_model.toLowerCase() === tgt.target_model.toLowerCase() &&
-        (m.group ?? "").toLowerCase() === (tgt.group ?? "").toLowerCase(),
-      ),
-    );
-  }, [models]);
-
-  // toggleAlias either adds all of an alias's targets (as ModelRules, with the
-  // alias's pricing stamped in) or removes all of them.
-  const toggleAlias = useCallback((a: AliasMapping) => {
-    if (aliasSelected(a)) {
-      // Remove all targets of this alias.
-      setModels((prev) => prev.filter((m) =>
-        !(m.alias.toLowerCase() === a.alias.toLowerCase()),
-      ));
-      setPrices((prev) => {
-        const next = { ...prev };
-        for (const tgt of a.targets) {
-          const k = priceKey({ alias: a.alias, group: tgt.group });
-          delete next[k];
-        }
-        return next;
-      });
-    } else {
-      // Add all targets.
-      const newRules: ModelRule[] = a.targets.map((tgt) => ({
-        alias: a.alias,
-        provider: tgt.provider,
-        target_model: tgt.target_model,
-        group: tgt.group ?? "",
-        billing_mode: a.billing_mode === "per_call" ? "per_call" : "tokens",
-        input_price_per_million: a.input_price_per_million ?? 0,
-        output_price_per_million: a.output_price_per_million ?? 0,
-        cache_read_price_per_million: a.cache_read_price_per_million ?? 0,
-        per_call_usd: a.per_call_usd ?? 0,
-      }));
-      setModels((prev) => {
-        // Drop any partial entries for this alias first, then append all targets.
-        const filtered = prev.filter((m) => m.alias.toLowerCase() !== a.alias.toLowerCase());
-        return [...filtered, ...newRules];
-      });
-      setPrices((prev) => {
-        const next = { ...prev };
-        for (const tgt of a.targets) {
-          next[priceKey({ alias: a.alias, group: tgt.group })] = {
-            input_price_per_million: a.input_price_per_million ?? 0,
-            output_price_per_million: a.output_price_per_million ?? 0,
-            cache_read_price_per_million: a.cache_read_price_per_million ?? 0,
-            billing_mode: a.billing_mode === "per_call" ? "per_call" : "tokens",
-            per_call_usd: a.per_call_usd ?? 0,
-          };
-        }
-        return next;
-      });
-    }
-  }, [aliasSelected]);
-
-  // LiteLLM price hints (community price table). Loaded once on mount, silent
-  // failure: if null/inflight, the per-row "recommend" affordance simply isn't
-  // rendered. The form is fully usable without it. Never auto-fills prices —
-  // the user must click "recommend" per row (replace semantics, overwrites
-  // whatever was in that row).
-  const [priceTable, setPriceTable] = useState<PriceTable | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void getPriceTable().then((t) => {
-      if (alive) setPriceTable(t);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-
-  const setPrice = (m: ModelRule, field: keyof PriceRow, value: string) => {
-    const key = priceKey(m);
-    setPrices((prev) => ({
-      ...prev,
-      [key]: {
-        ...(prev[key] ?? { input_price_per_million: 0, output_price_per_million: 0, cache_read_price_per_million: 0, billing_mode: "tokens", per_call_usd: 0 }),
-        [field]: field === "billing_mode" ? (value === "per_call" ? "per_call" : "tokens") : parseNum(value),
-      },
-    }));
-  };
-
-  // One-click fill this row from LiteLLM community prices. Replace semantics:
-  // overwrites all three fields (even non-zero user-entered ones). Lookup is by
-  // target_model (the real upstream id); the price writes back to this row's
-  // (group, alias) key, so a same-alias row under a different tier is untouched.
-  const recommend = (m: ModelRule) => {
-    const row = lookupPrice(priceTable, m.target_model);
-    if (!row) return;
-    const key = priceKey(m);
-    setPrices((prev) => ({
-      ...prev,
-      [key]: {
-        input_price_per_million: row.input_price_per_million,
-        output_price_per_million: row.output_price_per_million,
-        cache_read_price_per_million: row.cache_read_price_per_million,
-        // Recommend fills token prices; it does not change the billing mode. If
-        // the row was on per_call, keep it (the recommended token prices stay
-        // dormant until the user switches back to tokens).
-        billing_mode: prev[key]?.billing_mode ?? "tokens",
-        per_call_usd: prev[key]?.per_call_usd ?? 0,
-      },
-    }));
-  };
+  const [accounts,setAccounts] = useState<Account[] | null>(null);
+  const [aliases,setAliases] = useState<AliasMapping[] | null>(null);
+  const [refs,setRefs] = useState<KeyAliasRef[]>(initial?.aliases??[]);
+  const [hints,setHints] = useState<Hints | null>(null);
+  const [busy,setBusy] = useState(false);
+  const [localErr,setLocalErr] = useState("");
+  const [loadFailed,setLoadFailed] = useState(false);
+  useEffect(()=>{
+    let active=true;
+    void fetchAliases().then(list=>{if(active)setAliases(list);}).catch(()=>{if(active)setLoadFailed(true);});
+    void getPriceTable().then(table=>{if(active)setHints(table);});
+    return ()=>{active=false;};
+  },[]);
+  const selected = new Set(pool.ids);
+  const allowed = (accounts??[]).filter(a=>pool.all || selected.has(a.id));
+  const visibleModels = priceRows(aliases??[],allowed,refs);
+  const customAliases = (aliases??[]).filter(isCustom);
+  const wasLinked = new Set((initial?.aliases??[]).map(r=>r.alias.toLowerCase()));
+  const customNames = new Set(customAliases.map(a=>a.alias.toLowerCase()));
+  const selectedRef = (alias:string)=>refs.some(r=>r.alias.toLowerCase()===alias.toLowerCase());
+  const toggleAlias = (alias:string)=>setRefs(selectedRef(alias)
+    ? refs.filter(r=>r.alias.toLowerCase()!==alias.toLowerCase()) : [...refs,{alias}]);
+  // Price edits are sparse. A reset removes the override, never an existing
+  // routing reference. Inheriting native models require no saved ref.
+  const changes = refs.filter(r=>hasPrice(r)||wasLinked.has(r.alias.toLowerCase())||customNames.has(r.alias.toLowerCase()));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,18 +96,6 @@ export default function KeyForm({
       setLocalErr(t("keyForm.idRequired"));
       return;
     }
-    // Stamp the per-alias pricing back onto the model rules before submit.
-    const pricedModels: ModelRule[] = models.map((m) => {
-      const row = prices[priceKey(m)];
-      return {
-        ...m,
-        input_price_per_million: row?.input_price_per_million ?? 0,
-        output_price_per_million: row?.output_price_per_million ?? 0,
-        cache_read_price_per_million: row?.cache_read_price_per_million ?? 0,
-        billing_mode: row?.billing_mode === "per_call" ? "per_call" : "tokens",
-        per_call_usd: row?.per_call_usd ?? 0,
-      };
-    });
     setBusy(true);
     try {
       await onSubmit({
@@ -258,7 +104,7 @@ export default function KeyForm({
         name: name.trim(),
         enabled,
         rpm,
-        models: pricedModels,
+        aliases: changes,
         daily_limit_usd: dailyLimit,
         weekly_limit_usd: weeklyLimit,
         allow_models_endpoint: allowModels,
@@ -271,219 +117,6 @@ export default function KeyForm({
     }
   };
 
-  const toggleExpanded = (key: string) => {
-    setExpandedPrice((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const renderPriceEditor = (m: ModelRule, layout: "table" | "mobile") => {
-    const key = priceKey(m);
-    // All ModelRules sharing this (group|alias) key — for a multi-target
-    // global alias they all share one unified price row. The desktop table
-    // renders one row per unique key (see the body filter below) and shows
-    // the aggregated provider/group set so the user sees it's one unified
-    // price across multiple targets, not a per-target price.
-    const sameKey = models.filter((x) => priceKey(x) === key);
-    const isMulti = sameKey.length > 1;
-      const providersUnion = Array.from(new Set(sameKey.map((x) => x.provider))).join(", ");
-      const groupsUnionRaw = Array.from(new Set(sameKey.map((x) => (x.group ?? "").trim()).filter(Boolean)));
-      const groupsUnion = groupsUnionRaw.length
-        ? groupsUnionRaw.map((g) => formatTierLabel(t, g)).join(", ")
-        : "—";
-    const row = prices[key] ?? {
-      input_price_per_million: 0,
-      output_price_per_million: 0,
-      cache_read_price_per_million: 0,
-      billing_mode: "tokens" as const,
-      per_call_usd: 0,
-    };
-    const perCall = row.billing_mode === "per_call";
-    // Community price hint only makes sense for a single target (one
-    // target_model); for multi-target aliases the price is unified across
-    // different models so auto-fill is meaningless.
-    const hint = priceTable && !isMulti ? lookupPrice(priceTable, m.target_model) : null;
-
-    if (layout === "mobile") {
-      return (
-        <div className="kf-mprice-body">
-          <div className="seg kf-billing-seg" role="group" aria-label={t("keyForm.colBillingMode")}>
-            <button
-              type="button"
-              className={"seg-btn" + (perCall ? "" : " active")}
-              onClick={() => setPrice(m, "billing_mode", "tokens")}
-            >
-              {t("keyForm.billingTokens")}
-            </button>
-            <button
-              type="button"
-              className={"seg-btn" + (perCall ? " active" : "")}
-              onClick={() => setPrice(m, "billing_mode", "per_call")}
-            >
-              {t("keyForm.billingPerCall")}
-            </button>
-          </div>
-          {perCall ? (
-            <div className="form-row">
-              <label>{t("keyForm.colPerCall")}</label>
-              <input
-                className="input"
-                type="number"
-                min={0}
-                step="0.0001"
-                value={row.per_call_usd}
-                onChange={(e) => setPrice(m, "per_call_usd", e.target.value)}
-              />
-            </div>
-          ) : (
-            <>
-              <div className="form-row">
-                <label>{t("keyForm.colInput")}</label>
-                <input
-                  className="input"
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={row.input_price_per_million}
-                  onChange={(e) => setPrice(m, "input_price_per_million", e.target.value)}
-                />
-              </div>
-              <div className="form-row">
-                <label>{t("keyForm.colOutput")}</label>
-                <input
-                  className="input"
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={row.output_price_per_million}
-                  onChange={(e) => setPrice(m, "output_price_per_million", e.target.value)}
-                />
-              </div>
-              <div className="form-row">
-                <label title={t("keyForm.colCacheReadHint")}>{t("keyForm.colCacheRead")}</label>
-                <input
-                  className="input"
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={row.cache_read_price_per_million}
-                  onChange={(e) => setPrice(m, "cache_read_price_per_million", e.target.value)}
-                />
-              </div>
-              {hint && (
-                <button
-                  type="button"
-                  className="btn sm"
-                  onClick={() => recommend(m)}
-                  title={t("keyForm.recommendTitle")}
-                >
-                  {t("keyForm.recommend")}
-                </button>
-              )}
-            </>
-          )}
-          {perCall && row.per_call_usd === 0 && (
-            <p className="muted kf-warn">⚠ {t("keyForm.perCallZeroWarn")}</p>
-          )}
-          {perCall && <p className="muted kf-warn">⚠ {t("keyForm.perCallImageWarn")}</p>}
-        </div>
-      );
-    }
-
-    return (
-      <Fragment key={key}>
-        <tr>
-          <td className="mono">{m.alias}{isMulti ? ` (${sameKey.length})` : ""}</td>
-          <td className="muted">{isMulti ? providersUnion : m.provider}</td>
-          <td className="muted">{isMulti ? groupsUnion : (m.group ? formatTierLabel(t, m.group) : "—")}</td>
-          <td>
-            <label className="switch" title={t("keyForm.billingModeTitle")}>
-              <input
-                type="checkbox"
-                checked={perCall}
-                onChange={(e) => setPrice(m, "billing_mode", e.target.checked ? "per_call" : "tokens")}
-              />
-              <span className="track"><span className="thumb" /></span>
-              <span>{perCall ? t("keyForm.billingPerCall") : t("keyForm.billingTokens")}</span>
-            </label>
-          </td>
-          {perCall ? (
-            <td colSpan={3}>
-              <div className="form-row" style={{ marginBottom: 0 }}>
-                <label>{t("keyForm.colPerCall")}</label>
-                <input
-                  className="input"
-                  type="number"
-                  min={0}
-                  step="0.0001"
-                  value={row.per_call_usd}
-                  onChange={(e) => setPrice(m, "per_call_usd", e.target.value)}
-                />
-              </div>
-            </td>
-          ) : (
-            <>
-              <td>
-                <input
-                  className="input"
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={row.input_price_per_million}
-                  onChange={(e) => setPrice(m, "input_price_per_million", e.target.value)}
-                />
-              </td>
-              <td>
-                <input
-                  className="input"
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={row.output_price_per_million}
-                  onChange={(e) => setPrice(m, "output_price_per_million", e.target.value)}
-                />
-              </td>
-              <td>
-                <input
-                  className="input"
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={row.cache_read_price_per_million}
-                  onChange={(e) => setPrice(m, "cache_read_price_per_million", e.target.value)}
-                />
-              </td>
-            </>
-          )}
-          <td>
-            {!perCall && hint && (
-              <button
-                type="button"
-                className="btn sm"
-                onClick={() => recommend(m)}
-                title={t("keyForm.recommendTitle")}
-              >
-                {t("keyForm.recommend")}
-              </button>
-            )}
-          </td>
-        </tr>
-        {perCall && row.per_call_usd === 0 && (
-          <tr className="muted">
-            <td colSpan={8} style={{ fontSize: "0.85em" }}>
-              ⚠ {t("keyForm.perCallZeroWarn")}
-            </td>
-          </tr>
-        )}
-        {perCall && (
-          <tr className="muted">
-            <td colSpan={8} style={{ fontSize: "0.85em" }}>
-              ⚠ {t("keyForm.perCallImageWarn")}
-            </td>
-          </tr>
-        )}
-      </Fragment>
-    );
-  };
-
   const section = (title: string, children: ReactNode) => (
     <section className="kf-section mobile-only">
       <div className="section-label">{title}</div>
@@ -493,7 +126,7 @@ export default function KeyForm({
 
   return (
     <form className="card key-form" onSubmit={submit}>
-      <AccountPoolField value={pool} onChange={setPool} />
+      <AccountPoolField value={pool} onChange={setPool} onAccounts={setAccounts} />
       <div className="mobile-only kf-sections">
         {section(t("keyForm.mobile.sectionBasic"), (
           <>
@@ -572,57 +205,6 @@ export default function KeyForm({
             <p className="muted kf-hint">{t("keyForm.allowModelsHint")}</p>
           </>
         ))}
-        <section className="kf-section mobile-only">
-          <div className="section-label">{t("pool.pricing")}</div>
-          {globalAliases.length > 0 && (
-            <div className="form-row kf-alias-pick" style={{ marginBottom: 12 }}>
-              <div className="kf-alias-chips">
-                {globalAliases.map((a) => {
-                  const on = aliasSelected(a);
-                  return (
-                  <button key={a.alias} type="button" className={"kf-alias-chip" + (on ? " selected" : "")} onClick={() => toggleAlias(a)}>
-                    {a.alias}{a.targets.length > 1 ? ` (${a.targets.length})` : ""}
-                  </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-          {models.length > 0 && (
-            <div className="kf-model-list">
-              {models.map((m) => {
-                const key = priceKey(m);
-                const row = prices[key];
-                const perCall = row?.billing_mode === "per_call";
-                const open = !!expandedPrice[key];
-                return (
-                  <div key={key} className="kf-model-card">
-                    <button
-                      type="button"
-                      className="kf-model-head"
-                      onClick={() => toggleExpanded(key)}
-                      aria-expanded={open}
-                    >
-                      <div>
-                        <div className="kf-model-alias">{m.alias}</div>
-                        <div className="muted kf-model-meta">
-                          {m.provider}{m.group ? ` · ${formatTierLabel(t, m.group)}` : ""}
-                        </div>
-                        <div className="mono kf-model-target">{m.target_model}</div>
-                      </div>
-                      <span className={"mm-badge" + (perCall ? " per_call" : "")}>
-                        {perCall ? t("keyForm.billingPerCall") : t("keyForm.billingTokens")}
-                      </span>
-                      <span className="kf-chevron">{open ? "▾" : "▸"}</span>
-                    </button>
-                    {open && renderPriceEditor(m, "mobile")}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          <p className="muted kf-hint" style={{ marginTop: 8 }}>{t("keyForm.priceLabel")}</p>
-        </section>
       </div>
 
       <div className="mobile-hidden">
@@ -713,60 +295,24 @@ export default function KeyForm({
         </span>
       </div>
 
-      {globalAliases.length > 0 && (
-        <div className="form-row kf-alias-pick">
-          <label>{t("pool.pricing")}</label>
-          <div className="kf-alias-chips">
-            {globalAliases.map((a) => {
-              const on = aliasSelected(a);
-              return (
-              <button
-                key={a.alias}
-                type="button"
-                className={"kf-alias-chip" + (on ? " selected" : "")}
-                onClick={() => toggleAlias(a)}
-                title={a.targets.map((t) => `${t.provider}·${t.target_model}${t.group ? `·${t.group}` : ""}`).join("\n")}
-              >
-                {a.alias}{a.targets.length > 1 ? ` (${a.targets.length})` : ""}
-              </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Per-alias pricing table. Stamped onto each ModelRule at submit.
-          Each row toggles between token pricing (default) and per-call fixed
-          pricing. Under per_call the three token-price inputs are hidden
-          (values retained but dormant) and a single $/call input is shown. */}
-      {models.length > 0 && (
-        <div className="form-row" style={{ marginTop: 8 }}>
-          <label>{t("keyForm.priceLabel")}</label>
-          <div className="card table-wrap" style={{ padding: 0 }}>
-            <table>
-              <thead>
-                <tr>
-                  <th>{t("keyForm.colAlias")}</th>
-                  <th>{t("keyForm.colProvider")}</th>
-                  <th>{t("keyForm.colGroup")}</th>
-                  <th title={t("keyForm.colBillingModeHint")}>{t("keyForm.colBillingMode")}</th>
-                  <th>{t("keyForm.colInput")}</th>
-                  <th>{t("keyForm.colOutput")}</th>
-                  <th title={t("keyForm.colCacheReadHint")}>{t("keyForm.colCacheRead")}</th>
-                  <th title={t("keyForm.colRecommendHint")}>{t("keyForm.colRecommend")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {/* Per-alias unified pricing: dedupe by priceKey so a
-                    multi-target global alias renders ONE unified price row
-                    (aggregated provider/group show the targets it covers). */}
-                {models.filter((m, i, arr) => arr.findIndex((x) => priceKey(x) === priceKey(m)) === i).map((m) => renderPriceEditor(m, "table"))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
       </div>
+      {customAliases.length>0 && <div className="form-row kf-alias-pick">
+        <label>{t("rates.aliases")}</label>
+        <div className="kf-alias-chips">
+          {customAliases.map(a=><button type="button" key={a.alias}
+            className={"kf-alias-chip"+(selectedRef(a.alias)?" selected":"")}
+            onClick={()=>toggleAlias(a.alias)} title={a.targets.map(t=>t.provider+" · "+t.target_model).join("\n")}>
+            {a.alias}
+          </button>)}
+        </div>
+      </div>}
+      <section className="key-rates">
+        <h3>{t("rates.keyTitle")}</h3>
+        <p>{t("rates.keyHint")}</p>
+        <p className="muted">{t("rates.unit")}</p>
+        {loadFailed ? <p role="alert" className="error">{t("rates.error")}</p>
+          : aliases && accounts && <PriceTable rows={visibleModels} edits={refs} hints={hints} onChange={setRefs}/>}
+      </section>
 
       {(localErr || error) && <div className="error">{localErr || error}</div>}
 

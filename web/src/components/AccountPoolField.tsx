@@ -2,7 +2,7 @@ import {useEffect, useState} from "react";
 import {apiClient,pluginPath} from "../api/client";
 import {useT} from "../i18n";
 import type {AccountPool} from "../types";
-type Account = {id:string; auth_index?:string; provider:string; models:string[] | null};
+export type Account = {id:string; auth_index?:string; provider:string; models:string[] | null};
 type Credential = {id?:string; name?:string; email?:string; project_id?:string};
 type Connection = {name?:string; keys?:{auth_index?:string}[]};
 const text = (v:unknown) => typeof v === "string" ? v.trim() : "";
@@ -56,7 +56,7 @@ function unnamed(id:string) {
   return (id.includes(":apikey:") ? "API Key" : "OAuth")+" …"+id.replace(/\.json$/i,"").slice(-5);
 }
 
-export default function AccountPoolField({value,onChange}:{value: AccountPool; onChange:(value:AccountPool)=>void}) {
+export default function AccountPoolField({value,onChange,onAccounts}:{value: AccountPool; onChange:(value:AccountPool)=>void; onAccounts:(rows:Account[])=>void}) {
   const t=useT();
   const [accounts,setAccounts]=useState<Account[] | null>(null);
   const [names,setNames]=useState<Map<string,string> | null>(null);
@@ -67,11 +67,12 @@ export default function AccountPoolField({value,onChange}:{value: AccountPool; o
       .then(({data})=>{
         if(!mounted) return;
         setAccounts(data.accounts);
+        onAccounts(data.accounts);
         void accountNames(data.accounts).then(labels=>{if(mounted) setNames(labels);});
       })
       .catch(()=>{if(mounted) setFailed(true);});
     return ()=>{mounted=false;};
-  },[]);
+  },[onAccounts]);
   const selected=new Set(value.ids);
   const modelIDs=Array.from(new Set((accounts??[]).filter(a=>value.all || selected.has(a.id)).flatMap(a=>a.models??[]))).sort();
   const missing=Array.from(selected).filter(id=>accounts && !accounts.some(a=>a.id===id));

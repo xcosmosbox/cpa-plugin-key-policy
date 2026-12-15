@@ -742,6 +742,7 @@ func (s *Store) AliasUsageFor(keyID string) (KeyConfig, []AliasUsageEntry, bool)
 	if key == nil {
 		return KeyConfig{}, nil, false
 	}
+	s.useAccountModels(key)
 	_, usage := s.runtimeComponents()
 	if usage == nil {
 		rows := make([]AliasUsageEntry, 0, len(key.Models))
@@ -944,6 +945,9 @@ func resolveAliasRefsToModels(refs []KeyAliasRef, aliases map[string]*AliasMappi
 				BillingMode: a.BillingMode,
 			}
 			// Apply per-key price overrides (nil = use global default).
+			if ref.BillingMode != "" {
+				rule.BillingMode = ref.BillingMode
+			}
 			if ref.InputPricePerMillion != nil {
 				rule.InputPricePerMillion = *ref.InputPricePerMillion
 			} else {
@@ -1071,6 +1075,9 @@ func (s *Store) UpsertKey(input KeyConfig, persist bool) error {
 	existingRules := s.classifyRulesSnapshotLocked()
 	s.mu.RUnlock()
 	cfg := Config{Enabled: true, StateFile: s.StatePath(), Keys: []KeyConfig{input}, Aliases: existingAliases, ClassifyRules: existingRules}
+	if err := s.addNativePriceRows(&cfg, input.Aliases); err != nil {
+		return err
+	}
 	if err := normalizeConfig(&cfg); err != nil {
 		return err
 	}

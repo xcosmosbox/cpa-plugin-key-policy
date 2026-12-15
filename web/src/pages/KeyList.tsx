@@ -278,13 +278,13 @@ export function MobileTabBar({
   showUsage = false,
   usagePath = "/keys",
 }: {
-  active: "keys" | "usage" | "new";
+  active: "keys" | "usage" | "new" | "prices";
   showUsage?: boolean;
   usagePath?: string;
 }) {
   const t = useT();
   const nav = useNavigate();
-  const tab = (id: "keys" | "usage" | "new", label: string, icon: string, target: string) => (
+  const tab = (id: "keys" | "usage" | "new" | "prices", label: string, icon: string, target: string) => (
     <button
       className={"tab" + (active === id ? " active" : "")}
       onClick={() => nav(target)}
@@ -296,6 +296,7 @@ export function MobileTabBar({
   return (
     <nav className={"tabbar" + (showUsage ? "" : " tabbar--no-usage")}>
       {tab("keys", t("keys.mobile.tabKeys"), "#", "/keys")}
+      {tab("prices", t("rates.title"), "$", "/prices")}
       {showUsage && tab("usage", t("keys.mobile.tabUsage"), "#", usagePath)}
       {tab("new", t("keys.mobile.tabNew"), "+", "/keys/new")}
     </nav>

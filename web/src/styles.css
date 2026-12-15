@@ -1094,3 +1094,43 @@ td.strong { font-weight: 600; color: var(--text); }
 .pool-rows { margin:10px 0; max-height:17rem; overflow:auto; }
 .pool-models { display:flex; gap:6px; flex-wrap:wrap; margin-top:7px; }
 .account-pool summary { cursor:pointer; }
+
+/* Shared rate card for the global table and the effective prices of one key. */
+.rates-page { padding-bottom: 76px; }
+.rates-toolbar, .rate-filters { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.rates-toolbar { justify-content:space-between; }
+.rates-toolbar h1 { margin:0; font-size:21px; }
+.rates-page p,.key-rates p { margin:6px 0; }
+.key-rates { margin:20px 0; border-top:1px solid var(--border); padding-top:16px; }
+.key-rates h3 { font-size:16px; margin:0; }
+.rate-filters { margin:16px 0 12px; }
+.rate-filters .input { width:min(330px,100%); margin-right:auto; }
+.rate-filters button[aria-pressed=true] { background:var(--text); border-color:var(--text); color:var(--panel); }
+.rate-list { border:1px solid var(--border); border-radius:var(--r-lg); background:var(--panel); overflow:auto; max-height:65vh; }
+.key-rates .rate-list { max-height:440px; }
+.rate-line { display:grid; grid-template-columns:minmax(0,2fr) minmax(90px,.9fr) repeat(3,minmax(0,1fr)) minmax(80px,.85fr); gap:14px; align-items:center; padding:12px 16px; }
+.rate-line + .rate-line { border-top:1px solid var(--border); }
+.rate-line:hover { background:var(--row-hover); }
+.rate-line.rate-head { position:sticky; top:0; z-index:1; background:var(--panel-2); color:var(--muted); font-size:12px; font-weight:600; }
+.rate-model { min-width:0; overflow-wrap:anywhere; }
+.rate-model strong { font-size:13px; font-weight:600; }
+.rate-model small,.rate-state { display:block; color:var(--muted); font-size:12px; }
+.rate-state button { display:block; border:none; padding:1px 0; font:inherit; text-decoration:underline; background:none; color:var(--text); cursor:pointer; }
+.rate-state b,.rate-ok { color:var(--ok); }
+.rate-pending { color:var(--danger); }
+.rate-line .rate-cell { min-width:0; margin:0; }
+.rate-line .input { display:block; width:100%; min-width:0; padding:8px; font-size:14px; font-variant-numeric:tabular-nums; }
+.rate-line .rate-edited { border-color:var(--ok-border); background:var(--ok-soft); }
+.rate-cell:not(.rate-fixed)>span { display:none; }
+.rate-fixed { grid-column:span 3; display:flex; align-items:center; gap:10px; }
+.rate-fixed span { white-space:nowrap; }
+.rate-note { grid-column:1/-1; }
+.rate-empty { padding:20px; text-align:center; }
+@media(max-width:800px) {
+  .rate-line { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; padding:14px 12px; }
+  .rate-model { grid-column:span 2; }
+  .rate-line.rate-head { display:none; }
+  .rate-line .rate-cell>span { display:block; font-size:11px; color:var(--muted); margin-bottom:4px; }
+  .rate-state { grid-column:1/-1; display:flex; align-items:center; gap:12px; }
+  .rate-filters .input { width:100%; }
+}

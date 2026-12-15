@@ -107,7 +107,7 @@ export default function KeyEdit() {
             enabled: v.enabled,
             rpm: v.rpm,
             account_pool: v.account_pool,
-            models: v.models,
+            aliases: v.aliases,
             daily_limit_usd: v.daily_limit_usd,
             weekly_limit_usd: v.weekly_limit_usd,
             allow_models_endpoint: v.allow_models_endpoint,

@@ -186,6 +186,7 @@ export interface ClassifyRule {
 // price overrides (null = use global default).
 export interface KeyAliasRef {
   alias: string;
+  billing_mode?: "tokens" | "per_call";
   input_price_per_million?: number | null;
   output_price_per_million?: number | null;
   cache_read_price_per_million?: number | null;

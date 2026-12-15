@@ -7,6 +7,7 @@ import KeyList from "./pages/KeyList";
 import KeyNew from "./pages/KeyNew";
 import KeyEdit from "./pages/KeyEdit";
 import KeyUsage from "./pages/KeyUsage";
+import Prices from "./pages/Prices";
 import ModelPick from "./pages/ModelPick";
 import Mapping, { AliasEditForm, RuleEditForm } from "./pages/Mapping";
 
@@ -38,6 +39,7 @@ function TopNav() {
         </div>
         <div className="topnav-actions">
           <Link to="/keys" className={"tn-link" + (onKeys && !onNew ? " active" : "")}>{t("header.keyList")}</Link>
+          <Link to="/prices" className={"tn-link" + (loc.pathname === "/prices" ? " active" : "")}>{t("rates.title")}</Link>
           <Link to="/keys/new" className={"tn-link" + (onNew ? " active" : "")}>{t("header.newKey")}</Link>
           <Link to="/mapping" className={"tn-link" + (onMapping ? " active" : "")}>{t("header.mapping")}</Link>
           <button
@@ -88,6 +90,7 @@ function Shell() {
       <TopNav />
       <Routes>
         <Route path="/keys" element={<KeyList />} />
+        <Route path="/prices" element={<Prices />} />
         <Route path="/keys/new" element={<KeyNew />} />
         <Route path="/keys/new/models" element={<ModelPick />} />
         <Route path="/keys/:id/edit" element={<KeyEdit />} />
