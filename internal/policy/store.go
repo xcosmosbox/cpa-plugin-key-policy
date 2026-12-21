@@ -340,7 +340,11 @@ func (s *Store) Authenticate(method, path string, headers http.Header, query map
 		decision.Reason = "models_endpoint_disabled"
 		return decision
 	}
-	requested := ExtractRequestedModel(path, query, body)
+	isNeon := method == http.MethodPost && neonAction(path)
+	requested := neon
+	if !isNeon {
+		requested = ExtractRequestedModel(path, query, body)
+	}
 	decision.Requested = requested
 	if requested != "" {
 		s.useAccountModels(key)
@@ -349,6 +353,9 @@ func (s *Store) Authenticate(method, path string, headers http.Header, query map
 		// match. Otherwise metadata["group"] can pin the wrong tier while
 		// model.route forwards a different target.
 		rule, ok := s.resolveRuleForAlias(key, requested)
+		if !ok && isNeon {
+			rule, ok = key.neonRule(body)
+		}
 		if !ok {
 			decision.Reason = "model_not_allowed"
 			return decision
@@ -378,7 +385,9 @@ func (s *Store) Authenticate(method, path string, headers http.Header, query map
 	// Remember this request's selected target so Route reuses it (same group /
 	// provider / model). Only stash when the request is actually allowed — a
 	// rate/cost-limited request never reaches model.route.
-	if requested != "" {
+	// Different reasoning levels can race on the same key + bare model.
+	// Resolve virtual Neon routes from the individual request again instead.
+	if requested != "" && !(isNeon && neonVariant(decision.Rule.Alias)) {
 		s.rememberPick(key.ID, requested, decision.Rule)
 	}
 
@@ -408,6 +417,10 @@ func (s *Store) Authenticate(method, path string, headers http.Header, query map
 }
 
 func (s *Store) Route(headers http.Header, query map[string][]string, requested string) (ModelRule, string, bool) {
+	return s.RouteRequest(headers, query, requested, "", nil)
+}
+
+func (s *Store) RouteRequest(headers http.Header, query map[string][]string, requested, format string, body []byte) (ModelRule, string, bool) {
 	if !s.Enabled() {
 		return ModelRule{}, "", false
 	}
@@ -423,6 +436,9 @@ func (s *Store) Route(headers http.Header, query map[string][]string, requested 
 	}
 	s.useAccountModels(key)
 	rule, ok := s.resolveRuleForAlias(key, requested)
+	if !ok && format == "gemini" && requested == neon {
+		rule, ok = key.neonRule(body)
+	}
 	if !ok {
 		return ModelRule{}, key.ID, false
 	}
@@ -638,6 +654,12 @@ func (s *Store) RecordUsage(apiKeyOrID, alias, model string, failed bool, detail
 		return 0
 	}
 	rule, configured := key.ModelForAlias(resolved)
+	// CPA reports the bare client alias and the actual Antigravity tier
+	// separately. Use the tier's configured price, including key overrides.
+	if !configured && resolved == neon && detail.Provider == "antigravity" && neonVariant(model) {
+		resolved = model
+		rule, configured = key.ModelForAlias(resolved)
+	}
 	if s.AccountSource != nil && !configured {
 		native, exists := s.globalPrice(ModelRule{Alias: resolved, TargetModel: resolved})
 		if exists {

@@ -50,6 +50,7 @@ func directoryBody(source string, body []byte, rules []policy.ModelRule) []byte 
 	switch source {
 	case "gemini":
 		rows, id = catalog.Models, "name"
+		rules = policy.GeminiCatalog(rules)
 	case "openai":
 		if catalog.Models != nil {
 			format, rows, id = "codex", catalog.Models, "slug"

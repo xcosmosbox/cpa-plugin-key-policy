@@ -193,7 +193,7 @@ func (a *App) routeModel(raw []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return nil, err
 	}
-	rule, keyID, ok := a.store.Route(req.Headers, req.Query, req.RequestedModel)
+	rule, keyID, ok := a.store.RouteRequest(req.Headers, req.Query, req.RequestedModel, req.SourceFormat, req.Body)
 	if !ok {
 		return OKEnvelope(ModelRouteResponse{Handled: false})
 	}
@@ -516,6 +516,7 @@ func (a *App) handleUsage(raw []byte) ([]byte, error) {
 		return OKEnvelope(UsageHandleResponse{})
 	}
 	_ = a.store.RecordUsage(req.APIKey, req.Alias, req.Model, req.Failed, policy.UsageDetail{
+		Provider:            req.Provider,
 		InputTokens:         req.Detail.InputTokens,
 		OutputTokens:        req.Detail.OutputTokens,
 		ReasoningTokens:     req.Detail.ReasoningTokens,

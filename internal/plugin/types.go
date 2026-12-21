@@ -43,7 +43,7 @@ const (
 const (
 	PluginID   = "cpa-key-policy"
 	PluginName = "cpa-key-policy"
-	Version    = "0.5.1-pools.4"
+	Version    = "0.5.1-pools.5"
 )
 
 type Envelope struct {
@@ -196,6 +196,7 @@ type ResponseInterceptRequest struct {
 // entry point: the host never invokes response.intercept_after on streaming
 // responses, so the plugin cannot rely on that alone to bill streams.
 type UsageHandleRequest struct {
+	Provider string `json:"Provider"`
 	// Model is the resolved upstream model id.
 	Model string `json:"Model"`
 	// Alias is the client-requested model name (what the caller passed in the
