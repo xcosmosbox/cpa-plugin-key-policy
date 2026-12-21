@@ -24,7 +24,22 @@ func (a *App) modelDirectory(req ResponseInterceptRequest) ResponseInterceptResp
 			rules = a.store.CatalogModels(keyID)
 		}
 	}
-	return ResponseInterceptResponse{Body: directoryBody(req.SourceFormat, req.Body, rules)}
+	out := directoryBody(req.SourceFormat, req.Body, rules)
+	if id := req.RequestHeaders.Get(policy.GeminiDetailHeader); id != "" && req.SourceFormat == "gemini" {
+		var catalog struct {
+			Models []modelEntry `json:"models"`
+		}
+		if json.Unmarshal(out, &catalog) == nil {
+			for _, m := range catalog.Models {
+				if entryString(m, "name") == "models/"+id {
+					data, _ := json.Marshal(m)
+					return ResponseInterceptResponse{Body: data}
+				}
+			}
+		}
+		return ResponseInterceptResponse{Body: []byte("{}")}
+	}
+	return ResponseInterceptResponse{Body: out}
 }
 
 type modelEntry = map[string]any

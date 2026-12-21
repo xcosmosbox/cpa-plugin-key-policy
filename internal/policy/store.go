@@ -320,6 +320,16 @@ func (s *Store) Authenticate(method, path string, headers http.Header, query map
 		return decision
 	}
 	if decision.ModelList {
+		// For virtual base IDs the HTTPS entry asks the filtered catalog
+		// for a single row. Never authorize a detail from another key.
+		if detail := headers.Get(GeminiDetailHeader); path == "/v1beta/models" && detail != "" {
+			s.useAccountModels(key)
+			key.Models = GeminiCatalog(key.Models)
+			if _, ok := key.ModelForAlias(detail); !ok {
+				decision.Reason = "model_not_allowed"
+				return decision
+			}
+		}
 		if isGeminiDetail {
 			s.useAccountModels(key)
 		}
@@ -340,11 +350,14 @@ func (s *Store) Authenticate(method, path string, headers http.Header, query map
 		decision.Reason = "models_endpoint_disabled"
 		return decision
 	}
-	isNeon := method == http.MethodPost && neonAction(path)
-	requested := neon
-	if !isNeon {
+	format, requested := geminiRequest(method, path, body)
+	if format == "" {
 		requested = ExtractRequestedModel(path, query, body)
+	} else if requested == "" {
+		decision.Reason = "model_not_allowed"
+		return decision
 	}
+	virtual := false
 	decision.Requested = requested
 	if requested != "" {
 		s.useAccountModels(key)
@@ -353,8 +366,9 @@ func (s *Store) Authenticate(method, path string, headers http.Header, query map
 		// match. Otherwise metadata["group"] can pin the wrong tier while
 		// model.route forwards a different target.
 		rule, ok := s.resolveRuleForAlias(key, requested)
-		if !ok && isNeon {
-			rule, ok = key.neonRule(body)
+		if !ok && format != "" {
+			rule, ok = key.geminiRule(requested, format, body)
+			virtual = ok
 		}
 		if !ok {
 			decision.Reason = "model_not_allowed"
@@ -386,8 +400,8 @@ func (s *Store) Authenticate(method, path string, headers http.Header, query map
 	// provider / model). Only stash when the request is actually allowed — a
 	// rate/cost-limited request never reaches model.route.
 	// Different reasoning levels can race on the same key + bare model.
-	// Resolve virtual Neon routes from the individual request again instead.
-	if requested != "" && !(isNeon && neonVariant(decision.Rule.Alias)) {
+	// Resolve virtual Gemini routes from the individual request again instead.
+	if requested != "" && !virtual {
 		s.rememberPick(key.ID, requested, decision.Rule)
 	}
 
@@ -436,8 +450,8 @@ func (s *Store) RouteRequest(headers http.Header, query map[string][]string, req
 	}
 	s.useAccountModels(key)
 	rule, ok := s.resolveRuleForAlias(key, requested)
-	if !ok && format == "gemini" && requested == neon {
-		rule, ok = key.neonRule(body)
+	if !ok && format != "" {
+		rule, ok = key.geminiRule(requested, format, body)
 	}
 	if !ok {
 		return ModelRule{}, key.ID, false
@@ -656,7 +670,7 @@ func (s *Store) RecordUsage(apiKeyOrID, alias, model string, failed bool, detail
 	rule, configured := key.ModelForAlias(resolved)
 	// CPA reports the bare client alias and the actual Antigravity tier
 	// separately. Use the tier's configured price, including key overrides.
-	if !configured && resolved == neon && detail.Provider == "antigravity" && neonVariant(model) {
+	if !configured && detail.Provider == "antigravity" && isBilledVariant(resolved, model) {
 		resolved = model
 		rule, configured = key.ModelForAlias(resolved)
 	}
